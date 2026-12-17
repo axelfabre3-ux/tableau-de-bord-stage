@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Suivi de stage</title>
+<style>
+  :root { color-scheme: light dark; --line: #8883; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 1000px; margin: 40px auto; padding: 0 16px; }
+  h1 { font-size: 22px; }
+  input, select, button { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+  #stats { display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0; }
+  #stats div { border: 1px solid var(--line); border-radius: 12px; padding: 12px 18px; min-width: 110px; }
+  #stats b { display: block; font-size: 28px; }
+  #filters { display: flex; gap: 8px; flex-wrap: wrap; }
+  #search { flex: 1; min-width: 180px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
+  #setup { margin: 20px 0; }
+  #setup input { width: min(100%, 520px); box-sizing: border-box; }
+  #msg { margin: 16px 0; }
+  [hidden] { display: none !important; }
+</style>
+
+<h1>Mon suivi de stage</h1>
+
+<form id="setup" hidden>
+  <p>Colle le lien de ton Google Sheet (partagé en « Tous les utilisateurs disposant du lien : lecteur »). Il reste enregistré dans ce navigateur seulement.</p>
+  <input id="url" type="url" required aria-label="Lien du Google Sheet" placeholder="https://docs.google.com/spreadsheets/d/...">
+  <button>Afficher</button>
+</form>
+
+<p id="msg" role="status"></p>
+
+<main id="app" hidden>
+  <div id="stats"></div>
+  <div id="filters">
+    <input id="search" type="search" placeholder="Rechercher…" aria-label="Rechercher">
+    <select id="status" aria-label="Filtrer par statut"></select>
+    <button id="refresh">Actualiser</button>
+    <button id="change">Changer de tableau</button>
+  </div>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Date</th><th>Type</th><th>Entreprise</th><th>Poste</th><th>Ville</th><th>Statut</th><th>Lien</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let rows = [], script;
+
+function load() {
+  const id = localStorage.getItem('sheetId');
+  $('setup').hidden = !!id;
+  $('app').hidden = true;
+  $('msg').textContent = id ? 'Chargement…' : '';
+  if (!id) return;
+  script?.remove();
+  script = document.createElement('script');
+  script.src = `https://docs.google.com/spreadsheets/d/${id}/gviz/tq?headers=1&tqx=out:json;responseHandler:onSheet&t=${Date.now()}`;
+  script.onerror = fail;
+  document.head.append(script);
+}
+
+function fail() {
+  $('msg').textContent = 'Impossible de lire le tableau. Vérifie le lien et que le partage est sur « Tous les utilisateurs disposant du lien ».';
+  $('setup').hidden = false;
+}
+
+function onSheet(res) {
+  if (res.status === 'error') return fail();
+  rows = res.table.rows
+    .map(r => Array.from({length: 10}, (_, i) => String(r.c[i]?.f ?? r.c[i]?.v ?? '')))
+    .filter(r => r[2]);
+  $('msg').textContent = rows.length ? '' : 'Le tableau est encore vide.';
+  $('app').hidden = false;
+
+  const count = f => rows.filter(f).length;
+  const stats = [
+    ['Offres trouvées', count(r => r[1] === 'Offre')],
+    ['Candidatures envoyées', count(r => r[1] === 'Candidature spontanée' && !['Échec', 'Envoi en cours'].includes(r[8]))],
+    ['À postuler moi-même', count(r => ['À postuler', 'Non envoyée'].includes(r[8]))],
+    ['Entretiens', count(r => r[8] === 'Entretien')],
+    ['Refus', count(r => r[8] === 'Refus')],
+  ];
+  $('stats').replaceChildren(...stats.map(([label, n]) => {
+    const d = document.createElement('div'), b = document.createElement('b');
+    b.textContent = n; d.append(b, label); return d;
+  }));
+
+  const statuses = [...new Set(rows.map(r => r[8]).filter(Boolean))].sort();
+  $('status').replaceChildren(new Option('Tous les statuts', ''), ...statuses.map(s => new Option(s)));
+  render();
+}
+
+function render() {
+  const q = $('search').value.toLowerCase(), s = $('status').value;
+  $('rows').replaceChildren(...rows
+    .filter(r => (!s || r[8] === s) && r.join(' ').toLowerCase().includes(q))
+    .reverse()
+    .map(r => {
+      const tr = document.createElement('tr');
+      for (const i of [0, 1, 2, 3, 4, 8]) tr.insertCell().textContent = r[i];
+      const cell = tr.insertCell();
+      if (/^https?:\/\//i.test(r[6])) {
+        const a = document.createElement('a');
+        a.href = r[6]; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Ouvrir';
+        cell.append(a);
+      }
+      return tr;
+    }));
+}
+
+$('setup').onsubmit = e => {
+  e.preventDefault();
+  const id = $('url').value.match(/\/spreadsheets\/d\/([\w-]+)/)?.[1];
+  if (!id) return $('msg').textContent = "Ce n'est pas un lien Google Sheet.";
+  localStorage.setItem('sheetId', id);
+  load();
+};
+$('search').oninput = $('status').onchange = render;
+$('refresh').onclick = load;
+$('change').onclick = () => { localStorage.removeItem('sheetId'); load(); };
+load();
+</script>
+</html>
