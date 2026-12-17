@@ -15,19 +15,34 @@
   ul { list-style: none; padding: 0; }
   li { padding: 12px 0; border-bottom: 1px solid var(--line); }
   small { display: block; opacity: .7; }
+  input, button { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+  [hidden] { display: none !important; }
 </style>
 
 <h1>Ma recherche de stage en data analyse</h1>
-<div id="stats"></div>
-<h2>Activité de Claude</h2>
 <p id="msg" role="status">Chargement…</p>
-<ul id="log"></ul>
+<form id="lock" hidden>
+  <input id="pw" type="password" required autocomplete="current-password" aria-label="Mot de passe" placeholder="Mot de passe">
+  <button>Entrer</button>
+</form>
+<main id="app" hidden>
+  <div id="stats"></div>
+  <h2>Activité de Claude</h2>
+  <ul id="log"></ul>
+</main>
 
 <script>
 const $ = id => document.getElementById(id);
-fetch('activite.json', {cache: 'no-store'})
-  .then(r => { if (!r.ok) throw r.status; return r.json(); })
-  .then(items => {
+async function decrypt(buf, pw) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: buf.slice(8, 16), iterations: 600000}, key, 384);
+  const aes = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-CBC', false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({name: 'AES-CBC', iv: bits.slice(32)}, aes, buf.slice(16));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+function show(items) {
+    $('lock').hidden = true;
+    $('app').hidden = false;
     const sum = k => items.reduce((n, e) => n + (e[k] || 0), 0);
     const last = k => items.findLast(e => e[k] != null)?.[k] ?? 0;
     const stats = [
@@ -46,7 +61,27 @@ fetch('activite.json', {cache: 'no-store'})
       s.textContent = e.date + ' · ' + e.tache; li.append(s, e.texte); return li;
     }));
     $('msg').textContent = items.length ? '' : 'Aucune activité pour le moment.';
-  })
-  .catch(() => $('msg').textContent = "Impossible de charger l'activité.");
+}
+(async () => {
+  const get = f => fetch(f, {cache: 'no-store'});
+  let r = await get('activite.enc');
+  if (r.status === 404) {
+    r = await get('activite.json');
+    if (!r.ok) throw r.status;
+    return show(await r.json());
+  }
+  if (!r.ok) throw r.status;
+  const buf = await r.arrayBuffer();
+  $('msg').textContent = '';
+  $('lock').hidden = false;
+  $('lock').onsubmit = async e => {
+    e.preventDefault();
+    $('msg').textContent = 'Vérification…';
+    let items;
+    try { items = await decrypt(buf, $('pw').value); }
+    catch { return $('msg').textContent = 'Mot de passe incorrect.'; }
+    show(items);
+  };
+})().catch(() => $('msg').textContent = "Impossible de charger l'activité.");
 </script>
 </html>
