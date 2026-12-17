@@ -29,6 +29,7 @@
   <div id="stats"></div>
   <h2>Activité de Claude</h2>
   <ul id="log"></ul>
+  <button type="button" onclick="location.reload()">Verrouiller</button>
 </main>
 
 <script>
@@ -62,14 +63,11 @@ function show(items) {
     }));
     $('msg').textContent = items.length ? '' : 'Aucune activité pour le moment.';
 }
+addEventListener('pageshow', e => e.persisted && location.reload());
 (async () => {
   const get = f => fetch(f, {cache: 'no-store'});
-  let r = await get('activite.enc');
-  if (r.status === 404) {
-    r = await get('activite.json');
-    if (!r.ok) throw r.status;
-    return show(await r.json());
-  }
+  if (!window.isSecureContext || !crypto.subtle) return $('msg').textContent = 'Ouvre cette page en https.';
+  const r = await get('activite.enc');
   if (!r.ok) throw r.status;
   const buf = await r.arrayBuffer();
   $('msg').textContent = '';
@@ -79,8 +77,13 @@ function show(items) {
     $('msg').textContent = 'Vérification…';
     let items;
     try { items = await decrypt(buf, $('pw').value); }
-    catch { return $('msg').textContent = 'Mot de passe incorrect.'; }
+    catch { $('pw').value = ''; $('pw').focus(); return $('msg').textContent = 'Mot de passe incorrect.'; }
+    $('lock').reset();
     show(items);
+    let idle;
+    const arm = () => { clearTimeout(idle); idle = setTimeout(() => location.reload(), 10 * 60e3); };
+    ['pointerdown', 'keydown', 'scroll'].forEach(ev => addEventListener(ev, arm));
+    arm();
   };
 })().catch(() => $('msg').textContent = "Impossible de charger l'activité.");
 </script>
