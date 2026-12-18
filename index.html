@@ -49,6 +49,7 @@ function show(items) {
     const stats = [
       ['Offres trouvées', sum('offres')],
       ['Candidatures envoyées', sum('envoyees')],
+      ['Postulé par moi', last('postulees')],
       ['Pas pu postuler', sum('non_envoyees')],
       ['Entretiens', last('entretiens')],
       ['Refus', last('refus')],
