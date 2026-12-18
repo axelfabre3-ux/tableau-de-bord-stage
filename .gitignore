@@ -1,0 +1,5 @@
+# Fichiers qui ne doivent jamais être publiés
+activite.json
+activite-privee.json
+*.bundle
+.env
